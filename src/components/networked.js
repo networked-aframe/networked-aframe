@@ -226,10 +226,12 @@ AFRAME.registerComponent('networked', {
 
   takeOwnership: function() {
     const owner = this.data.owner;
-    const lastOwnerTime = this.lastOwnerTime;
-    const now = NAF.connection.getServerTime();
-    if (owner && !this.isMine() && lastOwnerTime < now) {
-      this.lastOwnerTime = now;
+    if (owner && !this.isMine()) {
+      // The clients don't agree on the server time to the millisecond (some adapters
+      // derive it from the HTTP Date header, which is in seconds), so the last owner's
+      // time can be ahead of ours. Always take after it, otherwise the others would
+      // ignore our updates.
+      this.lastOwnerTime = Math.max(NAF.connection.getServerTime(), this.lastOwnerTime + 1);
       this.removeLerp();
       this.el.setAttribute('networked', { owner: NAF.clientId });
       this.syncAll();
