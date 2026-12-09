@@ -34,10 +34,19 @@ jobs:
 #        with:
 #          run: npm run test:firefox
 
+      # No GPU on the runner, and Chrome no longer falls back to SwiftShader for
+      # WebGL: Mesa's software Vulkan driver (Lavapipe) instead, which headless
+      # Chrome uses through ANGLE. Its ICD is lvp_icd.json on Ubuntu 24.04
+      # (lvp_icd.x86_64.json on older releases)
+      - name: Install a software Vulkan driver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers
+
       - name: Test Cases Using Chrome
-        uses: GabrielBB/xvfb-action@v1
-        with:
-          run: npm run test:chrome
+        run: npm run test:ci
+        env:
+          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.json
 
       - name: Check Lint
         run: npm run lint
