@@ -159,6 +159,47 @@ suite('networked', function() {
     }));
   });
 
+  suite('takeOwnership', function() {
+
+    function ownedByOther(lastOwnerTime) {
+      networked.init();
+      networked.data.owner = 'owner2';
+      networked.lastOwnerTime = lastOwnerTime;
+    }
+
+    test('takes ownership at the current server time', sinon.test(function() {
+      this.stub(naf.connection, 'getServerTime').returns(2000);
+      this.stub(naf.connection, 'broadcastDataGuaranteed');
+      ownedByOther(1000);
+
+      assert.isTrue(networked.takeOwnership());
+      assert.isTrue(networked.isMine());
+      assert.equal(networked.lastOwnerTime, 2000);
+    }));
+
+    test('takes ownership when the clock of the last owner is ahead of ours', sinon.test(function() {
+      this.stub(naf.connection, 'getServerTime').returns(1000);
+      this.stub(naf.connection, 'broadcastDataGuaranteed');
+      this.spy(networked, 'syncAll');
+      ownedByOther(1500);
+
+      assert.isTrue(networked.takeOwnership());
+      assert.isTrue(networked.isMine());
+      assert.isTrue(networked.syncAll.calledOnce);
+      // The other clients ignore an update whose lastOwnerTime is older than the one they have
+      assert.isAbove(networked.lastOwnerTime, 1500);
+    }));
+
+    test('does nothing when the entity is already ours', sinon.test(function() {
+      this.stub(naf.connection, 'getServerTime').returns(2000);
+      networked.init();
+      networked.lastOwnerTime = 1000;
+
+      assert.isFalse(networked.takeOwnership());
+      assert.equal(networked.lastOwnerTime, 1000);
+    }));
+  });
+
   suite('syncDirty', function() {
 
     test('syncs data that has changed', sinon.test(function() {
