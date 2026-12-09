@@ -3,6 +3,15 @@ const karma_conf = {
   basePath: '../../',
   browserNoActivityTimeout: 1000000,
   browsers: [ 'Chrome', 'Firefox' ],
+  customLaunchers: {
+    // The CI has no GPU, and Chrome no longer falls back to SwiftShader for WebGL:
+    // headless Chrome runs WebGL through ANGLE on Vulkan, with Mesa's software
+    // Vulkan driver (Lavapipe, installed and chosen by VK_DRIVER_FILES in
+    // .github/workflows/ci.yml). No xvfb needed.
+    ChromeCI: {
+      base: 'ChromeHeadless'
+    }
+  },
   client: {
     captureConsole: true,
     mocha: {'ui': 'tdd', timeout: 3000}
