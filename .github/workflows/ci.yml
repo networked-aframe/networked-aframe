@@ -36,35 +36,12 @@ jobs:
 
       # No GPU on the runner, and Chrome no longer falls back to SwiftShader for
       # WebGL: Mesa's software Vulkan driver (Lavapipe) instead, which headless
-      # Chrome uses through ANGLE
+      # Chrome uses through ANGLE. Its ICD is lvp_icd.json on Ubuntu 24.04
+      # (lvp_icd.x86_64.json on older releases)
       - name: Install a software Vulkan driver
         run: |
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers
-
-      - name: TEMP probe WebGL in Chrome
-        env:
-          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.json
-        run: |
-          google-chrome --version
-          ls /usr/share/vulkan/icd.d/
-          cat > /tmp/t.html <<'HTML'
-          <html><body><script>
-          const gl=document.createElement('canvas').getContext('webgl2');let r='NO WEBGL';
-          if(gl){const e=gl.getExtension('WEBGL_debug_renderer_info');r='OK '+(e?gl.getParameter(e.UNMASKED_RENDERER_WEBGL):'?');}
-          document.body.textContent='RESULT: '+r;
-          </script></body></html>
-          HTML
-          try(){ echo "== $*"; timeout 60 google-chrome --user-data-dir=$(mktemp -d) --no-first-run --headless=new "$@" --dump-dom --virtual-time-budget=3000 file:///tmp/t.html 2>/tmp/err.txt | grep -o "RESULT: [^<]*" || tail -5 /tmp/err.txt; }
-          try
-          try --disable-gpu-sandbox
-          try --no-sandbox
-          try --use-angle=vulkan --disable-gpu-sandbox
-          try --use-angle=swiftshader --enable-unsafe-swiftshader
-          try --use-angle=vulkan --enable-unsafe-swiftshader --disable-gpu-sandbox
-          try --enable-unsafe-swiftshader
-          try --ignore-gpu-blocklist --disable-gpu-sandbox
-          VK_DRIVER_FILES= try --disable-gpu-sandbox
 
       - name: Test Cases Using Chrome
         run: npm run test:ci
