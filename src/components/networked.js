@@ -89,13 +89,17 @@ AFRAME.registerSystem("networked", {
   tick: (function() {
     // "d" is an array of entity datas per entity in this.components.
     const data = { d: [] };
+    // A new owner's announcement (see takeOwnership), sent over the reliable channel
+    // as the announcement always was
+    const reliableData = { d: [] };
 
     return function(time) {
       if (!NAF.connection.adapter) return;
       if (time < this.nextSyncTime) return;
 
-      // Reset the "d" array
+      // Reset the "d" arrays
       data.d.length = 0;
+      reliableData.d.length = 0;
 
       for (let i = 0, l = this.components.length; i < l; i++) {
         const c = this.components[i];
@@ -106,14 +110,22 @@ AFRAME.registerSystem("networked", {
           return;
         }
 
-        const syncData = this.components[i].syncDirty();
+        const announcesOwnership = !!c.ownershipToAnnounce;
+        const syncData = c.syncDirty();
         if (!syncData) continue;
 
-        data.d.push(syncData);
+        if (announcesOwnership) {
+          reliableData.d.push(syncData);
+        } else {
+          data.d.push(syncData);
+        }
       }
 
       if (data.d.length > 0) {
         NAF.connection.broadcastData('um', data);
+      }
+      if (reliableData.d.length > 0) {
+        NAF.connection.broadcastDataGuaranteed('um', reliableData);
       }
 
       this.updateNextSyncTime(time);
@@ -197,6 +209,8 @@ AFRAME.registerComponent('networked', {
     }
 
     this.lastOwnerTime = -1;
+    // Set by takeOwnership, cleared when the next tick has announced it
+    this.ownershipToAnnounce = false;
 
     if (NAF.clientId) {
       this.onConnected();
@@ -234,7 +248,11 @@ AFRAME.registerComponent('networked', {
       this.lastOwnerTime = Math.max(NAF.connection.getServerTime(), this.lastOwnerTime + 1);
       this.removeLerp();
       this.el.setAttribute('networked', { owner: NAF.clientId });
-      this.syncAll();
+      // Announced at the next tick, with the whole state, rather than now: the
+      // ownership is taken to change something, and that change is made right
+      // after this returns. Sent now, the announcement carried the value before
+      // the change, and the change followed in a second message.
+      this.ownershipToAnnounce = true;
 
       this.onOwnershipGainedEvent.oldOwner = owner;
       this.el.emit(this.OWNERSHIP_GAINED, this.onOwnershipGainedEvent);
@@ -360,7 +378,11 @@ AFRAME.registerComponent('networked', {
       return;
     }
 
-    var components = this.gatherComponentsData(false);
+    // Everything after a takeOwnership, so that the others get the owner and the
+    // whole state with it; only what changed otherwise
+    var fullSync = !!this.ownershipToAnnounce;
+    this.ownershipToAnnounce = false;
+    var components = this.gatherComponentsData(fullSync);
 
     if (components === null) {
       return;
@@ -497,6 +519,8 @@ AFRAME.registerComponent('networked', {
     if (this.data.owner !== entityData.owner) {
       var wasMine = this.isMine();
       this.lastOwnerTime = entityData.lastOwnerTime;
+      // Taken by somebody else before the next tick: nothing of ours to announce
+      this.ownershipToAnnounce = false;
 
       const oldOwner = this.data.owner;
       const newOwner = entityData.owner;

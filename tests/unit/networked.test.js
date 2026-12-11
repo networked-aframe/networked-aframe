@@ -180,14 +180,64 @@ suite('networked', function() {
     test('takes ownership when the clock of the last owner is ahead of ours', sinon.test(function() {
       this.stub(naf.connection, 'getServerTime').returns(1000);
       this.stub(naf.connection, 'broadcastDataGuaranteed');
-      this.spy(networked, 'syncAll');
       ownedByOther(1500);
 
       assert.isTrue(networked.takeOwnership());
       assert.isTrue(networked.isMine());
-      assert.isTrue(networked.syncAll.calledOnce);
       // The other clients ignore an update whose lastOwnerTime is older than the one they have
       assert.isAbove(networked.lastOwnerTime, 1500);
+    }));
+
+    test('announces the owner at the next tick, in one reliable message carrying the change', sinon.test(function() {
+      this.stub(naf.connection, 'getServerTime').returns(2000);
+      this.stub(naf.connection, 'broadcastData');
+      this.stub(naf.connection, 'broadcastDataGuaranteed');
+      networkedSystem.init();
+      ownedByOther(1000);
+      networked.data.networkId = 'network1';
+
+      // Taken to change something, the change made right after
+      networked.takeOwnership();
+      networked.el.setAttribute('rotation', { x: 9, y: 8, z: 7 });
+      // Nothing sent yet: an announcement sent now would carry the rotation before the change
+      assert.isFalse(naf.connection.broadcastDataGuaranteed.called);
+
+      networkedSystem.tick(4000);
+
+      // One message, over the reliable channel the announcement always used
+      assert.isFalse(naf.connection.broadcastData.called);
+      assert.isTrue(naf.connection.broadcastDataGuaranteed.calledOnce);
+      var call = naf.connection.broadcastDataGuaranteed.getCall(0);
+      assert.equal(call.args[0], 'um');
+      assert.equal(call.args[1].d.length, 1);
+      var update = call.args[1].d[0];
+      assert.equal(update.owner, 'owner1');
+      assert.equal(update.lastOwnerTime, 2000);
+      // The whole state, the change included
+      assert.deepEqual(update.components[0], new THREE.Vector3(1, 2, 3));
+      assert.deepEqual(update.components[1], { x: 9, y: 8, z: 7 });
+
+      // Announced once: the next tick sends only what changes
+      networked.el.setAttribute('rotation', { x: 1, y: 1, z: 1 });
+      networkedSystem.tick(8000);
+      assert.isTrue(naf.connection.broadcastData.calledOnce);
+      assert.deepEqual(naf.connection.broadcastData.getCall(0).args[1].d[0].components, { 1: { x: 1, y: 1, z: 1 } });
+    }));
+
+    test('announces nothing when somebody else took it before the next tick', sinon.test(function() {
+      this.stub(naf.connection, 'getServerTime').returns(2000);
+      this.stub(naf.connection, 'broadcastData');
+      this.stub(naf.connection, 'broadcastDataGuaranteed');
+      networkedSystem.init();
+      ownedByOther(1000);
+
+      networked.takeOwnership();
+      networked.networkUpdate({ owner: 'owner3', lastOwnerTime: 3000, persistent: false, components: {} });
+      networkedSystem.tick(4000);
+
+      assert.isFalse(naf.connection.broadcastData.called);
+      assert.isFalse(naf.connection.broadcastDataGuaranteed.called);
+      assert.isFalse(networked.ownershipToAnnounce);
     }));
 
     test('does nothing when the entity is already ours', sinon.test(function() {
