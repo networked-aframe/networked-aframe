@@ -72,6 +72,9 @@ AFRAME.registerSystem("networked", {
     // An array of "networked" component instances.
     this.components = [];
     this.nextSyncTime = 0;
+    // Set by a component's takeOwnership: the next tick announces it, without
+    // waiting for nextSyncTime
+    this.ownershipToAnnounce = false;
   },
 
   register(component) {
@@ -95,7 +98,12 @@ AFRAME.registerSystem("networked", {
 
     return function(time) {
       if (!NAF.connection.adapter) return;
-      if (time < this.nextSyncTime) return;
+      // Between two syncs, a tick still sends the new owners' announcements, so that
+      // a change made right after a takeOwnership doesn't wait up to 1000 / updateRate
+      // ms: only those, the other changes keep the update rate
+      const syncTime = time >= this.nextSyncTime;
+      if (!syncTime && !this.ownershipToAnnounce) return;
+      this.ownershipToAnnounce = false;
 
       // Reset the "d" arrays
       data.d.length = 0;
@@ -103,6 +111,7 @@ AFRAME.registerSystem("networked", {
 
       for (let i = 0, l = this.components.length; i < l; i++) {
         const c = this.components[i];
+        if (!syncTime && !c.ownershipToAnnounce) continue;
         if (!c.isMine()) continue;
         if (!c.el.parentElement) {
           NAF.log.error("entity registered with system despite being removed");
@@ -128,7 +137,9 @@ AFRAME.registerSystem("networked", {
         NAF.connection.broadcastDataGuaranteed('um', reliableData);
       }
 
-      this.updateNextSyncTime(time);
+      if (syncTime) {
+        this.updateNextSyncTime(time);
+      }
     };
   })(),
 
@@ -253,6 +264,7 @@ AFRAME.registerComponent('networked', {
       // after this returns. Sent now, the announcement carried the value before
       // the change, and the change followed in a second message.
       this.ownershipToAnnounce = true;
+      this.el.sceneEl.systems.networked.ownershipToAnnounce = true;
 
       this.onOwnershipGainedEvent.oldOwner = owner;
       this.el.emit(this.OWNERSHIP_GAINED, this.onOwnershipGainedEvent);
