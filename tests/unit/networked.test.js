@@ -224,6 +224,35 @@ suite('networked', function() {
       assert.deepEqual(naf.connection.broadcastData.getCall(0).args[1].d[0].components, { 1: { x: 1, y: 1, z: 1 } });
     }));
 
+    test('announces at the next tick even between two syncs, without moving the next sync', sinon.test(function() {
+      this.stub(naf.connection, 'getServerTime').returns(2000);
+      this.stub(naf.connection, 'broadcastData');
+      this.stub(naf.connection, 'broadcastDataGuaranteed');
+      networkedSystem.init();
+      networkedSystem.nextSyncTime = 4000;
+      ownedByOther(1000);
+      networked.data.networkId = 'network1';
+
+      networked.takeOwnership();
+      networked.el.setAttribute('rotation', { x: 9, y: 8, z: 7 });
+      networkedSystem.tick(3900);
+
+      assert.isTrue(naf.connection.broadcastDataGuaranteed.calledOnce);
+      var update = naf.connection.broadcastDataGuaranteed.getCall(0).args[1].d[0];
+      assert.equal(update.owner, 'owner1');
+      assert.deepEqual(update.components[1], { x: 9, y: 8, z: 7 });
+      assert.isFalse(networked.ownershipToAnnounce);
+      assert.isFalse(networkedSystem.ownershipToAnnounce);
+      assert.equal(networkedSystem.nextSyncTime, 4000);
+
+      // Nothing more until the next sync
+      networked.el.setAttribute('rotation', { x: 1, y: 1, z: 1 });
+      networkedSystem.tick(3950);
+      assert.isFalse(naf.connection.broadcastData.called);
+      networkedSystem.tick(4000);
+      assert.isTrue(naf.connection.broadcastData.calledOnce);
+    }));
+
     test('announces nothing when somebody else took it before the next tick', sinon.test(function() {
       this.stub(naf.connection, 'getServerTime').returns(2000);
       this.stub(naf.connection, 'broadcastData');
@@ -289,7 +318,7 @@ suite('networked', function() {
       this.spy(networkedSystem, 'updateNextSyncTime');
 
       networkedSystem.init();
-      networkedSystem.tick();
+      networkedSystem.tick(1000);
 
       assert.isTrue(networkedSystem.updateNextSyncTime.calledOnce);
     }));
