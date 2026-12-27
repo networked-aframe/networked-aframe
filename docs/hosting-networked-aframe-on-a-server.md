@@ -55,6 +55,53 @@ To integrate XirSys into your hosted NAF instance follow these steps:
 If your experience uses WebRTC audio functionality, you need to setup an SSL certificate for your domain name (so your domain uses https instead of http). This is neccessary because web browsers enforce a strict rule that in order to use WebRTC audio streaming your web page must be encrypted. This is to stop man-in-the-middle attacks from being able to take control of your computer's microphone or webcam.
 
 
+## Behind nginx with TLS
+
+You can let nginx handle HTTPS and forward requests to the NAF Node.js server. In this setup nginx terminates TLS, so keep the Node.js server on plain HTTP (do not enable `https.createServer` in `server/easyrtc-server.js`).
+
+This example assumes the server listens on port 8080, your static files are in `/home/ubuntu/mydomain/dist`, and you already have a certificate for `mydomain.com` (for example from [Certbot](https://certbot.eff.org/)). Replace these with your own values.
+
+```nginx
+server {
+  listen 80;
+  listen [::]:80;
+  server_name mydomain.com;
+  return 301 https://$host$request_uri;
+}
+
+server {
+  listen 443 ssl;
+  listen [::]:443 ssl;
+  server_name mydomain.com;
+
+  ssl_certificate /etc/letsencrypt/live/mydomain.com/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/mydomain.com/privkey.pem;
+
+  # Signalling and WebSocket traffic
+  location /socket.io {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+  }
+
+  # Serves /easyrtc/easyrtc.js, so the client and server versions match
+  location /easyrtc {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $host;
+  }
+
+  # Your static files
+  location / {
+    root /home/ubuntu/mydomain/dist;
+  }
+}
+```
+
+Keep the default `serverURL` (`/`) on the `networked-scene` component so the client connects through nginx. Check the configuration with `sudo nginx -t` before reloading with `sudo nginx -s reload`, and do not expose port 8080 to the internet.
+
+
 ## Other Solutions
 
 For other hosting solutions check out the [A-Frame Hosting Guide](https://aframe.io/docs/master/introduction/hosting-and-publishing.html).
