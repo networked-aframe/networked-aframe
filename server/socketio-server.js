@@ -71,10 +71,8 @@ io.on("connection", (socket) => {
       // If room is full, search for spot in other instances
       let availableRoomFound = false;
       const roomPrefix = `${room}--`;
-      let numberOfInstances = 1;
       for (const [roomName, roomData] of rooms.entries()) {
         if (roomName.startsWith(roomPrefix)) {
-          numberOfInstances++;
           if (roomData.occupantsCount < maxOccupantsInRoom) {
             availableRoomFound = true;
             curRoom = roomName;
@@ -86,7 +84,10 @@ io.on("connection", (socket) => {
 
       if (!availableRoomFound) {
         // No available room found, create a new one
-        const newRoomNumber = numberOfInstances + 1;
+        // Take the first unused number. Counting the instances is not enough: an
+        // emptied one is deleted, so the count can land on a room still in use
+        let newRoomNumber = 2;
+        while (rooms.has(`${roomPrefix}${newRoomNumber}`)) newRoomNumber++;
         curRoom = `${roomPrefix}${newRoomNumber}`;
         roomInfo = {
           name: curRoom,
