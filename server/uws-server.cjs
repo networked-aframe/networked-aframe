@@ -41,7 +41,8 @@ const app = uWS.SSLApp({
 // const app = uWS.App();
 
 // Get port or default to 8080
-const port = process.env.PORT || 8080;
+// uWS needs a number: it reads a string as the host to bind to
+const port = Number(process.env.PORT) || 8080;
 
 // Threshold for instancing a room
 const maxOccupantsInRoom = 100;
